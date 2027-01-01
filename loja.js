@@ -2,11 +2,11 @@
   'use strict';
   // Cadastro de exemplo. Os valores são expressos em centavos.
   const catalogo = [
-    {id:'bacon', nome:'Bacon artesanal', peso:'350 g', tipo:'Peça', preco:3890,
-      texto:'Barriga suína com crosta dourada e camadas bem marcadas de carne e gordura. Corte em cubos para o feijão ou em tiras para dourar na frigideira.'},
+    {id:'copalombo', nome:'Copa-lombo defumada', peso:'350 g', tipo:'Peça', preco:3890,
+      texto:'Corte da parte alta do lombo suíno, com gordura entremeada e crosta dourada pela fumaça da lenha. Em peça, para você escolher a espessura de cada fatia.'},
     {id:'linguica', nome:'Linguiça defumada', peso:'500 g', tipo:'Gomos', preco:3490,
       texto:'Linguiça suína de textura rústica, com sabor de alho e um toque de pimenta. Prepare na grelha ou na frigideira e sirva com pão e vinagrete.'},
-    {id:'copa', nome:'Copa defumada', peso:'150 g', tipo:'Fatiada', preco:2990,
+    {id:'copa', nome:'Copa fatiada', peso:'150 g', tipo:'Fatiada', preco:2990,
       texto:'Fatias finas de copa suína, com gordura delicadamente entremeada. Sirva em uma tábua de frios com queijo meia-cura, frutas frescas e pão.'}
   ];
   const whatsappDaLoja = '';
@@ -15,7 +15,10 @@
   const items = $('#itens'), checkout = $('#acoes'), summary = $('#resumo'), count = $('#quantidade');
   const real = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
   const money = valor => real.format(valor/100);
-  const img = p => '<img loading="lazy" src="assets/produto-'+p.id+'.webp" alt="'+p.nome+'">';
+  const img = p => `<picture>
+    <source type="image/webp" srcset="assets/produto-${p.id}.webp">
+    <img loading="lazy" src="assets/compat/produto-${p.id}.jpg" alt="${p.nome}">
+  </picture>`;
   const symbol = id => '<svg class="icon" aria-hidden="true"><use href="#'+id+'"/></svg>';
   let bag = {}, view = 'cart';
   function load() {
@@ -39,6 +42,48 @@
         <button class="pill" data-add="${p.id}" aria-label="Adicionar ${p.nome} à sacola">${symbol('plus')} Adicionar</button>
       </div>
     </article>`).join('');
+  const veil=$('.veiltap');
+  let oldFocus=null;
+  function isOpen(el){return el.hasAttribute('open')||el.open===true}
+  function present(el){
+    if(isOpen(el))return;
+    if(typeof el.showModal==='function'){
+      el.showModal();
+    }else{
+      // Safari anterior ao suporte nativo a <dialog>.
+      oldFocus=document.activeElement;
+      el.setAttribute('open','');
+      el.classList.add('legacy');
+      el.setAttribute('role','dialog');
+      el.setAttribute('aria-modal','true');
+      veil.hidden=false;
+      el.querySelector('.close').focus();
+    }
+    document.body.classList.add('modal-open');
+  }
+  function dismiss(el){
+    if(!isOpen(el))return;
+    if(!el.classList.contains('legacy')){el.close();return}
+    el.removeAttribute('open');
+    veil.hidden=true;
+    if(oldFocus&&oldFocus.focus)oldFocus.focus();
+    oldFocus=null;
+    el.dispatchEvent(new Event('close'));
+  }
+  for(const el of [drawer,details])el.addEventListener('close',()=>{
+    if(!isOpen(drawer)&&!isOpen(details))document.body.classList.remove('modal-open');
+  });
+  veil.addEventListener('click',()=>dismiss(isOpen(drawer)?drawer:details));
+  document.addEventListener('keydown',e=>{
+    if(veil.hidden)return;
+    const el=isOpen(drawer)?drawer:details;
+    if(e.key==='Escape'){e.preventDefault();dismiss(el)}
+    if(e.key!=='Tab')return;
+    const buttons=Array.from(el.querySelectorAll('a[href],button:not([disabled]),textarea')).filter(b=>!b.closest('[hidden]'));
+    const first=buttons[0],last=buttons[buttons.length-1];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  });
   function showProduct(p){
     $('#conteudo').innerHTML=img(p)+`
       <div class="info">
@@ -47,7 +92,7 @@
           <button class="pill" data-add="${p.id}">Adicionar à sacola</button>
         </div>
       </div>`;
-    details.showModal();
+    present(details);
   }
   function updateCount(){
     const total=Object.values(bag).reduce((a,b)=>a+b,0);
@@ -107,9 +152,9 @@
   }
   function openCart(){
     view='cart';
-    if(details.open)details.close();
+    if(isOpen(details))dismiss(details);
     render();
-    drawer.showModal();
+    present(drawer);
     drawer.scrollTop=0;
   }
   function changeReview(newView){
@@ -124,17 +169,19 @@
       $('.status').textContent='Pedido copiado.';
     }catch{
       field.focus();field.select();
-      $('.status').textContent=document.execCommand('copy')?'Pedido copiado.':'Selecione Copiar no seu dispositivo.';
+      let copied=false;
+      try{copied=document.execCommand('copy')}catch{}
+      $('.status').textContent=copied?'Pedido copiado.':'Selecione Copiar no seu dispositivo.';
     }
   }
   document.addEventListener('click',e=>{
     if(e.target.matches('dialog')){
       const rect=e.target.getBoundingClientRect();
-      if(e.clientX<rect.left||e.clientY<rect.top||e.clientX>rect.right||e.clientY>rect.bottom)e.target.close();
+      if(e.clientX<rect.left||e.clientY<rect.top||e.clientX>rect.right||e.clientY>rect.bottom)dismiss(e.target);
     }
     const btn=e.target.closest('button');if(!btn)return;
     const d=btn.dataset;
-    if(btn.matches('.close'))btn.closest('dialog').close();
+    if(btn.matches('.close'))dismiss(btn.closest('dialog'));
     if(btn.matches('.cart'))openCart();
     if(d.detail)showProduct(productFor(d.detail));
     if(d.add){edit(d.add,bag[d.add]+1);openCart()}
@@ -147,10 +194,10 @@
     if('next' in d)changeReview('summary');
     if('back' in d)changeReview('cart');
     if('copy' in d)copy();
-    if('shop' in d){drawer.close();$('#links a[href="#produtos"]').click()}
+    if('shop' in d){dismiss(drawer);$('#links a[href="#produtos"]').click()}
   });
   window.addEventListener('storage',e=>{
-    if(e.key===key){load();updateCount();if(drawer.open)render()}
+    if(e.key===key){load();updateCount();if(isOpen(drawer))render()}
   });
   updateCount();
 })();
